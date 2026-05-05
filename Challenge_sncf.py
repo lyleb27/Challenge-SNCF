@@ -171,9 +171,7 @@ train = create_features(train)
 test = create_features(test)
 
 # ─────────────────────────────────────────
-# TARGET ENCODING OOF — MULTI-NIVEAUX
-# Stratégie : smooth adaptatif (inversement prop. à la cardinalité)
-# + clés composées avec smooth fort pour éviter l'overfit
+# TARGET ENCODING 
 # ─────────────────────────────────────────
 global_mean = train[target].mean()
 kf_te = KFold(n_splits=5, shuffle=True, random_state=0)
@@ -300,30 +298,21 @@ for fold, (tr_idx, val_idx) in enumerate(kf.split(train)):
 # SCORE OOF
 # ─────────────────────────────────────────
 mae_oof = mean_absolute_error(train[target], oof)
-print(f"\n🔥 OOF MAE (continu) : {mae_oof:.5f}")
+print(f"\n MAE (continu) : {mae_oof:.5f}")
 mae_oof_round = mean_absolute_error(train[target], np.round(oof).astype(int))
-print(f"🔥 OOF MAE (arrondi) : {mae_oof_round:.5f}")
+print(f" MAE (arrondi) : {mae_oof_round:.5f}")
 
 if target in test.columns:
     mae_test = mean_absolute_error(test[target], preds)
-    print(f"📊 test MAE (continu) : {mae_test:.5f}")
+    print(f" test MAE (continu) : {mae_test:.5f}")
     mae_test_round = mean_absolute_error(test[target], np.round(preds).astype(int))
-    print(f"📊 test MAE (arrondi) : {mae_test_round:.5f}")
+    print(f" test MAE (arrondi) : {mae_test_round:.5f}")
 
 print(f"\nBest rounds par fold: {best_rounds}")
 print(f"Moyenne: {np.mean(best_rounds):.0f}")
 
 # ─────────────────────────────────────────
 # POST-PROCESSING : arrondi intelligent
-# 
-# La cible est entière. L'arrondi standard (round half up) est
-# sous-optimal pour la MAE : si la distribution est asymétrique,
-# il vaut mieux arrondir vers 0 (rétrécissement).
-#
-# Stratégie : on cherche un seuil optimal sur l'OOF.
-# Pour chaque prédiction continue x, on pose :
-#   y_hat = sign(x) * max(0, |x| - threshold)  [shrinkage]
-# puis on arrondie. On optimise threshold sur OOF.
 # ─────────────────────────────────────────
 print("\n=== OPTIMISATION POST-PROCESSING ===")
 
@@ -359,18 +348,6 @@ elif best_mae_pp == mae_floor:
 else:
     print("→ Applique arrondi standard")
     final_preds = np.round(preds).astype(int)
-
-# ─────────────────────────────────────────
-# FEATURE IMPORTANCE (top 30)
-# ─────────────────────────────────────────
-imp = collections.defaultdict(float)
-for m in models:
-    for feat, val in zip(m.feature_name(), m.feature_importance('gain')):
-        imp[feat] += val / kf.n_splits
-
-print("\n📌 Top 30 features (gain):")
-for feat, score in sorted(imp.items(), key=lambda x: -x[1])[:30]:
-    print(f"  {feat:<40} {score:,.0f}")
 
 # ─────────────────────────────────────────
 # SUBMISSION
