@@ -9,29 +9,13 @@ from sklearn.metrics import mean_absolute_error
 # ─────────────────────────────────────────
 # LOAD
 # ─────────────────────────────────────────
-train = pd.read_csv('Data/train1.csv')
+train = pd.read_csv('Data/train.csv')
 test = pd.read_csv('Data/x_test_final.csv')
 
 target   = 'p0q0'
 lag_cols = ['p2q0', 'p3q0', 'p4q0', 'p0q2', 'p0q3', 'p0q4']
 p_cols   = ['p2q0', 'p3q0', 'p4q0']
 q_cols   = ['p0q2', 'p0q3', 'p0q4']
-
-def clean_columns(df):
-    df = df.copy()
-
-    df = df.loc[:, ~df.columns.str.contains('^Unnamed')]
-
-    df.columns = (
-        df.columns
-        .str.replace('[^A-Za-z0-9_]+', '_', regex=True)
-        .str.strip('_')                                  
-    )
-
-    return df
-
-train = clean_columns(pd.read_csv('Data/train1.csv'))
-test  = clean_columns(pd.read_csv('Data/x_test_final.csv'))
 
 # ─────────────────────────────────────────
 # FILTRE CIBLE
@@ -160,7 +144,7 @@ def create_features(df):
         df['is_monday']  = (df['dow'] == 0).astype(int)
         df['is_friday']  = (df['dow'] == 4).astype(int)
 
-        # Vacances scolaires IDF approximatives
+        # Vacances scolaires IDF approximatives (zones A/C)
         vacances = [
             ('2024-02-17', '2024-03-03'),
             ('2024-04-20', '2024-05-05'),
@@ -218,17 +202,17 @@ def apply_te_composite(train_df, df, key_cols, target_col, smooth, global_mean):
     tmp_test  = df.assign(_key=key_test)
     return apply_te(tmp_train, tmp_test, '_key', target_col, smooth, global_mean)
 
-# ── TE simples (smooth modéré) ──
+# ── TE simples ──
 for key_col, feat_name, smooth in [
     ('gare',  'gare_te',  30),
     ('arret', 'arret_te', 30),
-    ('dow',   'dow_te',   20),   
+    ('dow',   'dow_te',   20), 
 ]:
     if key_col in train.columns:
         train[feat_name] = oof_te(train, key_col, target, smooth, global_mean, kf_te)
         test[feat_name] = apply_te(train, test, key_col, target, smooth, global_mean)
 
-# ── TE composées (smooth fort pour limiter overfit) ──
+# ── TE composées  ──
 composite_configs = [
     (['gare', 'arret'],     'gare_arret_te',  80),
     (['gare', 'dow'],       'gare_dow_te',    60),
@@ -256,6 +240,8 @@ print(features)
 
 # ─────────────────────────────────────────
 # KFOLD LIGHTGBM — DOUBLE PASSE
+# Passe 1 : LR élevé + early stopping → trouve n_estimators optimal
+# Passe 2 : LR réduit × 5 → plus de rounds, meilleure convergence
 # ─────────────────────────────────────────
 kf = KFold(n_splits=5, shuffle=True, random_state=42)
 
@@ -265,8 +251,8 @@ preds = np.zeros(len(test))
 params = {
     'objective':         'regression_l1',
     'metric':            'mae',
-    'learning_rate':     0.01,      
-    'num_leaves':        512,        
+    'learning_rate':     0.03,        
+    'num_leaves':        512,         
     'max_depth':         -1,
     'min_child_samples': 20,
     'feature_fraction':  0.7,
@@ -294,10 +280,10 @@ for fold, (tr_idx, val_idx) in enumerate(kf.split(train)):
     model = lgb.train(
         params,
         lgb.Dataset(X_tr, label=y_tr),
-        num_boost_round=5000,
+        num_boost_round=10000,
         valid_sets=[lgb.Dataset(X_val, label=y_val)],
         callbacks=[
-            lgb.early_stopping(150),
+            lgb.early_stopping(200),
             lgb.log_evaluation(500)
         ]
     )
@@ -337,7 +323,7 @@ mae_std = mean_absolute_error(train[target], np.round(oof).astype(int))
 oof_floor = np.sign(oof) * np.floor(np.abs(oof))
 mae_floor = mean_absolute_error(train[target], oof_floor.astype(int))
 
-# Option 3 : shrinkage + arrondi
+# Option 3 : shrinkage + arrondi — cherche le meilleur alpha
 best_alpha = 0.0
 best_mae_shrink = mae_std
 for alpha in np.arange(0.0, 0.5, 0.02):
