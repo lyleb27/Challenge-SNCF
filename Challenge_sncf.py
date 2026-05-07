@@ -9,7 +9,7 @@ from sklearn.metrics import mean_absolute_error
 # ─────────────────────────────────────────
 # LOAD
 # ─────────────────────────────────────────
-train = pd.read_csv('Data/train.csv')
+train = pd.read_csv('Data/train.csv') # fusionner x_train_final et y_train_final pour former train
 test = pd.read_csv('Data/x_test_final.csv')
 
 target   = 'p0q0'
